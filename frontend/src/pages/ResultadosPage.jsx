@@ -1,10 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../services/api';
-import FechaBadge from '../components/tareas/FechaBadge';
+
+const ETIQUETAS_TIPO = {
+  tablero: 'Tablero',
+  columna: 'Columna',
+  tarea: 'Tarea',
+};
 
 function obtenerId(item) {
   return item?._id || item?.id;
+}
+
+function normalizarTexto(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function textoDetalle(resultado) {
+  if (resultado.tipo === 'tarea') {
+    return `Tablero: ${resultado.tableroNombre} · Columna: ${resultado.columnaNombre}`;
+  }
+  if (resultado.tipo === 'columna') {
+    return `Tablero: ${resultado.tableroNombre}`;
+  }
+  return 'Ir al tablero';
 }
 
 export default function ResultadosPage({ busqueda = '' }) {
@@ -13,6 +35,10 @@ export default function ResultadosPage({ busqueda = '' }) {
   const [tareasConContexto, setTareasConContexto] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    document.title = 'Planify | Resultados';
+  }, []);
 
   useEffect(() => {
     let activo = true;
@@ -94,158 +120,120 @@ export default function ResultadosPage({ busqueda = '' }) {
     };
   }, []);
 
-  const termino = busqueda.trim().toLowerCase();
+  const textoLimpio = busqueda.trim();
+  const termino = normalizarTexto(textoLimpio);
 
-  const { tablerosFiltrados, columnasFiltradas, tareasFiltradas } = useMemo(() => {
-    if (!termino) {
-      return {
-        tablerosFiltrados: [],
-        columnasFiltradas: [],
-        tareasFiltradas: [],
-      };
-    }
+  const resultados = useMemo(() => {
+    if (!termino) return [];
+    const coincide = (valor) => normalizarTexto(valor).includes(termino);
+    const lista = [];
 
-    const tabs = tableros.filter((t) => {
-      const nombre = (t.nombre || t.titulo || '').toLowerCase();
-      const tipo = (t.tipoEvento || '').toLowerCase();
-      return nombre.includes(termino) || tipo.includes(termino);
-    });
+    tableros
+      .filter((t) => coincide(t.nombre || t.titulo))
+      .forEach((t) => {
+        lista.push({
+          key: `tablero-${obtenerId(t)}`,
+          tipo: 'tablero',
+          titulo: t.nombre || t.titulo,
+          tableroId: obtenerId(t),
+          tableroNombre: t.nombre || t.titulo,
+        });
+      });
 
-    const cols = columnasConTablero.filter((c) => {
-      const nombre = (c.nombre || c.titulo || '').toLowerCase();
-      return nombre.includes(termino);
-    });
+    columnasConTablero
+      .filter((c) => coincide(c.nombre || c.titulo))
+      .forEach((c) => {
+        lista.push({
+          key: `columna-${obtenerId(c)}`,
+          tipo: 'columna',
+          titulo: c.nombre || c.titulo,
+          tableroId: c.tableroId,
+          tableroNombre: c.tableroNombre,
+        });
+      });
 
-    const tareas = tareasConContexto.filter((t) => {
-      const titulo = (t.titulo || t.nombre || '').toLowerCase();
-      const desc = (t.descripcion || '').toLowerCase();
-      const rubro = (t.rubro || t.categoria || '').toLowerCase();
-      return titulo.includes(termino) || desc.includes(termino) || rubro.includes(termino);
-    });
+    tareasConContexto
+      .filter(
+        (t) =>
+          coincide(t.titulo || t.nombre) ||
+          coincide(t.descripcion) ||
+          coincide(t.etiqueta || t.rubro || t.categoria)
+      )
+      .forEach((t) => {
+        lista.push({
+          key: `tarea-${obtenerId(t)}`,
+          tipo: 'tarea',
+          titulo: t.titulo || t.nombre,
+          tableroId: t.tableroId,
+          tableroNombre: t.tableroNombre,
+          columnaNombre: t.columnaNombre,
+        });
+      });
 
-    return {
-      tablerosFiltrados: tabs,
-      columnasFiltradas: cols,
-      tareasFiltradas: tareas,
-    };
+    return lista;
   }, [termino, tableros, columnasConTablero, tareasConContexto]);
 
-  const totalCoincidencias =
-    tablerosFiltrados.length + columnasFiltradas.length + tareasFiltradas.length;
-
   return (
-    <div className="container py-4">
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-        <div>
-          <Link to="/" className="small text-decoration-none text-planify d-inline-block mb-1">
-            &lt; Volver a mis eventos
-          </Link>
-          <h1 className="h4 fw-bold mb-0">
-            {termino ? `Resultados para "${busqueda.trim()}"` : 'Buscador global'}
-          </h1>
-        </div>
+    <main className="container py-4">
+      <h1 className="h3 fw-bold mb-1">
+        {!textoLimpio
+          ? 'Buscar'
+          : cargando
+            ? `Buscando «${textoLimpio}»...`
+            : `Resultados para «${textoLimpio}»`}
+      </h1>
 
-        {termino && !cargando && (
-          <span className="badge badge-planify border fs-6">
-            {totalCoincidencias} {totalCoincidencias === 1 ? 'coincidencia' : 'coincidencias'}
-          </span>
-        )}
-      </div>
+      {textoLimpio && !cargando && !error && (
+        <p className="text-secondary mb-4">
+          {resultados.length === 1 ? '1 resultado' : `${resultados.length} resultados`}
+        </p>
+      )}
+
+      {cargando && (
+        <div className="text-center py-5">
+          <div className="spinner-border text-primary" role="status">
+            <span className="visually-hidden">Cargando...</span>
+          </div>
+        </div>
+      )}
 
       {error && (
-        <div className="alert alert-danger" role="alert">
+        <div className="alert alert-danger rounded-4" role="alert">
           {error}
         </div>
       )}
 
-      {cargando ? (
-        <p className="text-body-secondary">Buscando en tus eventos...</p>
-      ) : !termino ? (
-        <p className="text-body-secondary">
-          Escribí en la barra superior para buscar tableros, columnas o tareas.
+      {!cargando && !error && !textoLimpio && (
+        <p className="text-center text-secondary py-5">
+          Escribí una palabra en el buscador de arriba para encontrar tableros, columnas y tareas.
         </p>
-      ) : totalCoincidencias === 0 ? (
-        <p className="text-body-secondary">
-          No se encontraron tableros, columnas ni tareas que coincidan con "{busqueda.trim()}".
+      )}
+
+      {!cargando && !error && textoLimpio && resultados.length === 0 && (
+        <p className="text-center text-secondary py-5">
+          No encontramos nada para «{textoLimpio}». Probá con otra palabra.
         </p>
-      ) : (
-        <div className="d-flex flex-column gap-4">
-          {tablerosFiltrados.length > 0 && (
-            <section>
-              <h2 className="h5 fw-bold mb-3">Tableros ({tablerosFiltrados.length})</h2>
-              <div className="row g-3">
-                {tablerosFiltrados.map((tablero) => (
-                  <div key={obtenerId(tablero)} className="col-12 col-sm-6 col-md-4">
-                    <Link
-                      to={`/tablero/${obtenerId(tablero)}`}
-                      className="card h-100 text-decoration-none shadow-sm"
-                    >
-                      <div className="card-body">
-                        <h3 className="h6 card-title fw-bold text-dark mb-1">
-                          {tablero.nombre || tablero.titulo}
-                        </h3>
-                        {tablero.tipoEvento && (
-                          <span className="badge badge-planify">{tablero.tipoEvento}</span>
-                        )}
-                      </div>
-                    </Link>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+      )}
 
-          {columnasFiltradas.length > 0 && (
-            <section>
-              <h2 className="h5 fw-bold mb-3">Columnas ({columnasFiltradas.length})</h2>
-              <div className="list-group">
-                {columnasFiltradas.map((col) => (
-                  <Link
-                    key={obtenerId(col)}
-                    to={`/tablero/${col.tableroId}`}
-                    className="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
-                  >
-                    <span className="fw-semibold">{col.nombre || col.titulo}</span>
-                    <span className="badge badge-planify">En: {col.tableroNombre}</span>
-                  </Link>
-                ))}
+      {!cargando && !error && resultados.length > 0 && (
+        <div className="list-group list-group-flush rounded-4 shadow-sm overflow-hidden">
+          {resultados.map((resultado) => (
+            <Link
+              key={resultado.key}
+              to={`/tablero/${resultado.tableroId}`}
+              className="list-group-item list-group-item-action d-flex justify-content-between align-items-start gap-3 py-3"
+            >
+              <div>
+                <div className="fw-semibold">{resultado.titulo}</div>
+                <div className="small text-secondary">{textoDetalle(resultado)}</div>
               </div>
-            </section>
-          )}
-
-          {tareasFiltradas.length > 0 && (
-            <section>
-              <h2 className="h5 fw-bold mb-3">Tareas ({tareasFiltradas.length})</h2>
-              <div className="list-group">
-                {tareasFiltradas.map((tarea) => (
-                  <Link
-                    key={obtenerId(tarea)}
-                    to={`/tablero/${tarea.tableroId}`}
-                    className="list-group-item list-group-item-action"
-                  >
-                    <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
-                      <span className="fw-semibold">{tarea.titulo || tarea.nombre}</span>
-                      <div className="d-flex flex-wrap gap-1">
-                        {tarea.rubro && (
-                          <span className="badge badge-planify">{tarea.rubro}</span>
-                        )}
-                        <FechaBadge
-                          fecha={tarea.fechaVencimiento || tarea.fecha}
-                          nombreColumna={tarea.columnaNombre}
-                        />
-                      </div>
-                    </div>
-                    <small className="text-body-secondary">
-                      Tablero: <strong>{tarea.tableroNombre}</strong> · Columna:{' '}
-                      <strong>{tarea.columnaNombre}</strong>
-                    </small>
-                  </Link>
-                ))}
-              </div>
-            </section>
-          )}
+              <span className="badge rounded-pill text-bg-light">
+                {ETIQUETAS_TIPO[resultado.tipo]}
+              </span>
+            </Link>
+          ))}
         </div>
       )}
-    </div>
+    </main>
   );
 }
