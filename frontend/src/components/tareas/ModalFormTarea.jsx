@@ -1,40 +1,44 @@
 import { useEffect, useState } from 'react';
 
-const CATEGORIAS_EVENTO = [
-  'Catering',
-  'DJ / Música',
-  'Salón',
-  'Decoración',
-  'Fotografía',
-  'Invitaciones',
-  'Otro',
-];
+const CATEGORIAS_TAREA = ['Catering', 'Locaciones', 'Invitados', 'Proveedores'];
 
-const PRIORIDADES = [
-  'Prioridad alta',
-  'Prioridad media',
-  'Prioridad baja',
+const PRIORIDADES_OPCIONES = [
+  { valor: 'alta', etiqueta: 'Alta' },
+  { valor: 'media', etiqueta: 'Media' },
+  { valor: 'baja', etiqueta: 'Baja' },
 ];
-
-const MAPA_PRIORIDAD_API = {
-  'Prioridad alta': 'alta',
-  'Prioridad media': 'media',
-  'Prioridad baja': 'baja',
-};
 
 function formatearFechaInput(valor) {
   if (!valor) return '';
   const str = String(valor).trim();
 
-  const matchIso = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (matchIso) return matchIso[1];
+  const matchSoloFecha = str.match(/^(\d{4}-\d{2}-\d{2})$/);
+  if (matchSoloFecha) return matchSoloFecha[1];
 
   const matchAr = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (matchAr) return `${matchAr[3]}-${matchAr[2]}-${matchAr[1]}`;
 
   const fecha = new Date(str);
   if (Number.isNaN(fecha.getTime())) return '';
-  return fecha.toISOString().slice(0, 10);
+  const anio = fecha.getFullYear();
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+  const dia = String(fecha.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+function convertirInputFechaAISO(valorFecha) {
+  if (!valorFecha) return undefined;
+  const [anio, mes, dia] = valorFecha.split('-').map(Number);
+  if (!anio || !mes || !dia) return undefined;
+  return new Date(anio, mes - 1, dia, 12, 0, 0).toISOString();
+}
+
+function normalizarPrioridadInicial(valor) {
+  const limpia = String(valor || '').trim().toLowerCase();
+  if (limpia === 'alta' || limpia === 'prioridad alta') return 'alta';
+  if (limpia === 'media' || limpia === 'prioridad media') return 'media';
+  if (limpia === 'baja' || limpia === 'prioridad baja') return 'baja';
+  return '';
 }
 
 export default function ModalFormTarea({
@@ -57,12 +61,23 @@ export default function ModalFormTarea({
 
     if (tareaInicial) {
       setNombre(tareaInicial.titulo || tareaInicial.nombre || '');
-      setCategoria(tareaInicial.rubro || tareaInicial.categoria || '');
-      setFechaVencimiento(
-        formatearFechaInput(tareaInicial.fechaVencimiento || tareaInicial.fecha)
+      const catRaw = (
+        tareaInicial.etiqueta ||
+        tareaInicial.rubro ||
+        tareaInicial.categoria ||
+        ''
+      ).trim();
+      const catEncontrada = CATEGORIAS_TAREA.find(
+        (c) => c.toLowerCase() === catRaw.toLowerCase()
       );
-      setPrioridad(tareaInicial.prioridad || '');
-      setDescripcion(tareaInicial.descripcion || '');
+      setCategoria(catEncontrada || catRaw);
+      setFechaVencimiento(
+        formatearFechaInput(
+          tareaInicial.fechaLimite || tareaInicial.fechaVencimiento || tareaInicial.fecha
+        )
+      );
+      setPrioridad(normalizarPrioridadInicial(tareaInicial.prioridad));
+      setDescripcion(typeof tareaInicial.descripcion === 'string' ? tareaInicial.descripcion : '');
     } else {
       setNombre('');
       setCategoria('');
@@ -74,25 +89,37 @@ export default function ModalFormTarea({
 
   function handleSubmit(e) {
     e.preventDefault();
-    const nombreLimpio = nombre.trim();
-    if (!nombreLimpio) {
-      setError('Ingresá un nombre para la tarea.');
+    setError('');
+
+    const tituloLimpio = nombre.trim();
+    if (!tituloLimpio) {
+      setError('El nombre de la tarea es obligatorio.');
+      return;
+    }
+    if (!categoria) {
+      setError('Seleccioná una categoría válida.');
+      return;
+    }
+    if (!fechaVencimiento) {
+      setError('La fecha de vencimiento es obligatoria.');
+      return;
+    }
+    if (!prioridad) {
+      setError('Seleccioná una prioridad válida.');
       return;
     }
 
-    const prioridadNormalizada = prioridad
-      ? MAPA_PRIORIDAD_API[prioridad] || prioridad.toLowerCase()
-      : undefined;
-    const fechaLimpia = fechaVencimiento || undefined;
+    const fechaISO = convertirInputFechaAISO(fechaVencimiento);
+    if (!fechaISO) {
+      setError('La fecha de vencimiento no es válida.');
+      return;
+    }
 
     onGuardar({
-      titulo: nombreLimpio,
-      nombre: nombreLimpio,
-      rubro: categoria || undefined,
-      categoria: categoria || undefined,
-      fechaVencimiento: fechaLimpia,
-      fecha: fechaLimpia,
-      prioridad: prioridadNormalizada,
+      titulo: tituloLimpio,
+      etiqueta: categoria,
+      fechaLimite: fechaISO,
+      prioridad,
       descripcion: descripcion.trim(),
     });
   }
@@ -101,50 +128,41 @@ export default function ModalFormTarea({
 
   const esEdicion = Boolean(tareaInicial);
   const opcionesCategoria =
-    categoria && !CATEGORIAS_EVENTO.includes(categoria)
-      ? [categoria, ...CATEGORIAS_EVENTO]
-      : CATEGORIAS_EVENTO;
+    categoria && !CATEGORIAS_TAREA.includes(categoria)
+      ? [categoria, ...CATEGORIAS_TAREA]
+      : CATEGORIAS_TAREA;
 
   return (
     <div
-      className="modal d-block"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.45)' }}
+      className="modal fade show d-block"
+      style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
       tabIndex="-1"
       role="dialog"
       aria-modal="true"
     >
-      <div className="modal-dialog modal-dialog-centered" style={{ maxWidth: '500px' }}>
-        <div
-          className="modal-content rounded-4 shadow-lg p-3"
-          style={{ border: 'none' }}
-        >
-          <form onSubmit={handleSubmit}>
-            <div className="modal-header border-0 pb-2 pt-1 px-2">
-              <h2 className="modal-title h5 fw-bold mb-0">
-                {esEdicion ? 'Editar tarea' : 'Nueva tarea'}
-              </h2>
-              <button
-                type="button"
-                className="btn-close"
-                aria-label="Cerrar"
-                onClick={onCerrar}
-                disabled={guardando}
-              />
-            </div>
+      <div className="modal-dialog modal-dialog-centered">
+        <div className="modal-content rounded-4 border-0 shadow p-2 p-md-3">
+          <div className="modal-header border-0 pb-1">
+            <h2 className="modal-title fs-4 fw-bold">
+              {esEdicion ? 'Editar tarea' : 'Nueva tarea'}
+            </h2>
+            <button
+              type="button"
+              className="btn-close"
+              aria-label="Cerrar"
+              onClick={onCerrar}
+              disabled={guardando}
+            />
+          </div>
 
-            <div className="modal-body py-2 px-2">
-              {error && (
-                <div className="alert alert-danger py-2 small" role="alert">
-                  {error}
-                </div>
-              )}
-
-              <div className="mb-3">
-                <label htmlFor="tarea-nombre" className="form-label small fw-semibold mb-1">
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="modal-body d-flex flex-column gap-3">
+              <div>
+                <label htmlFor="input-tarea-titulo" className="form-label fw-semibold">
                   Nombre
                 </label>
                 <input
-                  id="tarea-nombre"
+                  id="input-tarea-titulo"
                   type="text"
                   className="form-control rounded-pill px-3 py-2"
                   value={nombre}
@@ -152,21 +170,25 @@ export default function ModalFormTarea({
                   placeholder="Ej.: Pedir presupuesto DJ"
                   disabled={guardando}
                   autoFocus
+                  required
                 />
               </div>
 
-              <div className="mb-3">
-                <label htmlFor="tarea-categoria" className="form-label small fw-semibold mb-1">
+              <div>
+                <label htmlFor="input-tarea-categoria" className="form-label fw-semibold">
                   Categoría
                 </label>
                 <select
-                  id="tarea-categoria"
+                  id="input-tarea-categoria"
                   className="form-select rounded-pill px-3 py-2"
                   value={categoria}
                   onChange={(e) => setCategoria(e.target.value)}
                   disabled={guardando}
+                  required
                 >
-                  <option value="">Seleccioná una categoría</option>
+                  <option value="" disabled>
+                    Seleccioná una categoría
+                  </option>
                   {opcionesCategoria.map((item) => (
                     <option key={item} value={item}>
                       {item}
@@ -175,50 +197,54 @@ export default function ModalFormTarea({
                 </select>
               </div>
 
-              <div className="row g-3 mb-3">
-                <div className="col-12 col-sm-6">
-                  <label htmlFor="tarea-fecha" className="form-label small fw-semibold mb-1">
+              <div className="row g-3">
+                <div className="col-12 col-md-6">
+                  <label htmlFor="input-tarea-fecha" className="form-label fw-semibold">
                     Fecha de vencimiento
                   </label>
                   <input
-                    id="tarea-fecha"
+                    id="input-tarea-fecha"
                     type="date"
                     className="form-control rounded-pill px-3 py-2"
                     value={fechaVencimiento}
                     onChange={(e) => setFechaVencimiento(e.target.value)}
                     disabled={guardando}
+                    required
                   />
                 </div>
 
-                <div className="col-12 col-sm-6">
-                  <label htmlFor="tarea-prioridad" className="form-label small fw-semibold mb-1">
+                <div className="col-12 col-md-6">
+                  <label htmlFor="input-tarea-prioridad" className="form-label fw-semibold">
                     Prioridad
                   </label>
                   <select
-                    id="tarea-prioridad"
+                    id="input-tarea-prioridad"
                     className="form-select rounded-pill px-3 py-2"
                     value={prioridad}
                     onChange={(e) => setPrioridad(e.target.value)}
                     disabled={guardando}
+                    required
                   >
-                    <option value="">Selección Prioridad</option>
-                    {PRIORIDADES.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
+                    <option value="" disabled>
+                      Selección Prioridad
+                    </option>
+                    {PRIORIDADES_OPCIONES.map((op) => (
+                      <option key={op.valor} value={op.valor}>
+                        {op.etiqueta}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
 
-              <div className="mb-3">
-                <label htmlFor="tarea-descripcion" className="form-label small fw-semibold mb-1">
-                  Descripción (opcional)
+              <div>
+                <label htmlFor="input-tarea-descripcion" className="form-label fw-semibold">
+                  Descripción <span className="text-secondary fw-normal">(opcional)</span>
                 </label>
                 <textarea
-                  id="tarea-descripcion"
-                  rows="3"
-                  className="form-control rounded-3 px-3 py-2"
+                  id="input-tarea-descripcion"
+                  rows={3}
+                  className="form-control rounded-4 px-3 py-2"
                   value={descripcion}
                   onChange={(e) => setDescripcion(e.target.value)}
                   placeholder="Agregá notas o detalles adicionales..."
@@ -226,23 +252,29 @@ export default function ModalFormTarea({
                 />
               </div>
 
-              <div className="d-flex flex-column gap-2 pt-1">
-                <button
-                  type="button"
-                  className="btn btn-light border rounded-pill w-100 py-2 fw-medium"
-                  onClick={onCerrar}
-                  disabled={guardando}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-planify rounded-pill w-100 py-2 fw-semibold"
-                  disabled={guardando}
-                >
-                  {guardando ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Crear tarea'}
-                </button>
-              </div>
+              {error && (
+                <div className="alert alert-danger rounded-4 mb-0" role="alert">
+                  {error}
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer border-0 pt-0 d-flex flex-column gap-2">
+              <button
+                type="button"
+                className="btn btn-soft-planify rounded-pill px-4 py-2 fw-semibold w-100 m-0"
+                onClick={onCerrar}
+                disabled={guardando}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="btn btn-planify rounded-pill px-4 py-2 fw-semibold w-100 m-0"
+                disabled={guardando}
+              >
+                {guardando ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Crear tarea'}
+              </button>
             </div>
           </form>
         </div>

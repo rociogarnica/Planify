@@ -9,15 +9,14 @@ import ModalColumna from '../components/tablero/ModalColumna';
 import ModalFormTarea from '../components/tareas/ModalFormTarea';
 import ModalDetalleTarea from '../components/tareas/ModalDetalleTarea';
 
-const FONDOS_POR_TIPO = {
+const IMAGENES_TABLERO = {
   casamiento: '/img/casamiento.jpg',
-  boda: '/img/casamiento.jpg',
   cumpleanos: '/img/cumpleanos.jpg',
   egreso: '/img/egreso.jpg',
-  graduacion: '/img/egreso.jpg',
 };
 
-const TIPOS_SIN_IMAGEN = ['sin-imagen', 'otro'];
+const CAPA_FONDO_TABLERO =
+  'linear-gradient(var(--planify-board-overlay), var(--planify-board-overlay))';
 
 function obtenerId(item) {
   return item?._id || item?.id;
@@ -30,20 +29,62 @@ function normalizarTexto(valor = '') {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
-function obtenerFondoTablero(tablero) {
-  if (!tablero) return '';
-  if (tablero.imagen) return tablero.imagen;
+function obtenerEstiloFondoTablero(tablero) {
+  const base = { minHeight: 'calc(100vh - 4.5rem)' };
+  if (!tablero) return base;
+
+  const fondo = String(tablero.color || '').trim();
+  if (fondo) {
+    if (typeof CSS !== 'undefined' && CSS.supports && CSS.supports('color', fondo)) {
+      return {
+        ...base,
+        backgroundColor: fondo,
+        backgroundImage: CAPA_FONDO_TABLERO,
+      };
+    }
+
+    if (fondo.startsWith('url(')) {
+      return {
+        ...base,
+        backgroundImage: `${CAPA_FONDO_TABLERO}, ${fondo}`,
+      };
+    }
+
+    const nombreImagen = fondo.split(/[\\/]/).pop().toLowerCase();
+    const nombreBase = normalizarTexto(nombreImagen).replace(/\.[^.]+$/, '');
+    const rutaImagen =
+      IMAGENES_TABLERO[nombreBase] ||
+      (/^(https?:\/\/|\/|\.\/|\.\.\/|img\/)/i.test(fondo)
+        ? fondo.startsWith('img/')
+          ? `/${fondo}`
+          : fondo
+        : null) ||
+      (/\.(jpg|jpeg|png|svg|webp)$/i.test(nombreImagen) ? `/img/${nombreImagen}` : null);
+
+    if (rutaImagen) {
+      return {
+        ...base,
+        backgroundImage: `${CAPA_FONDO_TABLERO}, url("${rutaImagen}")`,
+      };
+    }
+  }
+
+  if (tablero.imagen) {
+    return {
+      ...base,
+      backgroundImage: `${CAPA_FONDO_TABLERO}, url("${tablero.imagen}")`,
+    };
+  }
 
   const tipo = normalizarTexto(tablero.tipoEvento || '');
-  if (TIPOS_SIN_IMAGEN.includes(tipo)) return '';
-  if (FONDOS_POR_TIPO[tipo]) return FONDOS_POR_TIPO[tipo];
+  if (IMAGENES_TABLERO[tipo]) {
+    return {
+      ...base,
+      backgroundImage: `${CAPA_FONDO_TABLERO}, url("${IMAGENES_TABLERO[tipo]}")`,
+    };
+  }
 
-  const texto = normalizarTexto(`${tipo} ${tablero.nombre || tablero.titulo || ''}`);
-  if (texto.includes('casamiento') || texto.includes('boda')) return '/img/casamiento.jpg';
-  if (texto.includes('cumple')) return '/img/cumpleanos.jpg';
-  if (texto.includes('egreso') || texto.includes('graduacion')) return '/img/egreso.jpg';
-
-  return '';
+  return base;
 }
 
 export default function TableroPage() {
@@ -70,6 +111,10 @@ export default function TableroPage() {
   const [tareaAEliminar, setTareaAEliminar] = useState(null);
   const [eliminandoTarea, setEliminandoTarea] = useState(false);
 
+  useEffect(() => {
+    document.title = 'Planify - Tablero Interno';
+  }, []);
+
   const cargarDatosTablero = useCallback(async () => {
     setCargando(true);
     setError('');
@@ -81,9 +126,10 @@ export default function TableroPage() {
       ]);
 
       const tab = dataTablero.tablero || dataTablero;
-      const cols = Array.isArray(dataColumnas)
+      const colsRaw = Array.isArray(dataColumnas)
         ? dataColumnas
         : dataColumnas.columnas || [];
+      const cols = [...colsRaw].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
 
       const tareasExtraidas = [];
       for (const col of cols) {
@@ -102,7 +148,10 @@ export default function TableroPage() {
       setColumnas(cols);
       setTareas(tareasExtraidas);
       if (cols.length > 0) {
-        setColumnaMovilId((prev) => prev || obtenerId(cols[0]));
+        setColumnaMovilId((prev) => {
+          const existe = cols.some((c) => obtenerId(c) === prev);
+          return existe ? prev : obtenerId(cols[0]);
+        });
       }
     } catch (err) {
       setError(err.message || 'No se pudo cargar el tablero.');
@@ -152,11 +201,8 @@ export default function TableroPage() {
           body: JSON.stringify({ ...datos, tableroId, tablero: tableroId }),
         });
         const nueva = res.columna || res;
-        setColumnas((prev) => {
-          const siguiente = [...prev, nueva];
-          if (!columnaMovilId) setColumnaMovilId(obtenerId(nueva));
-          return siguiente;
-        });
+        setColumnas((prev) => [...prev, nueva]);
+        setColumnaMovilId(obtenerId(nueva));
       }
 
       setModalColumnaAbierto(false);
@@ -176,10 +222,14 @@ export default function TableroPage() {
 
     try {
       await apiFetch(`/columnas/${colId}`, { method: 'DELETE' });
-      setColumnas((prev) => prev.filter((c) => obtenerId(c) !== colId));
-      setTareas((prev) =>
-        prev.filter((t) => (t.columnaId || t.columna) !== colId)
-      );
+      setColumnas((prev) => {
+        const restantes = prev.filter((c) => obtenerId(c) !== colId);
+        if (columnaMovilId === colId) {
+          setColumnaMovilId(restantes.length > 0 ? obtenerId(restantes[0]) : '');
+        }
+        return restantes;
+      });
+      setTareas((prev) => prev.filter((t) => (t.columnaId || t.columna) !== colId));
       setColumnaAEliminar(null);
     } catch (err) {
       setError(err.message || 'No se pudo eliminar la columna.');
@@ -264,16 +314,20 @@ export default function TableroPage() {
     setError('');
 
     try {
-      await apiFetch(`/tareas/${tareaId}/mover`, {
+      const res = await apiFetch(`/tareas/${tareaId}/mover`, {
         method: 'PATCH',
         body: JSON.stringify({ columnaId: destinoId, columna: destinoId }),
       });
+      const actualizada = res.tarea || res;
 
       setTareas((prev) =>
         prev.map((t) =>
-          obtenerId(t) === tareaId ? { ...t, columnaId: destinoId, columna: destinoId } : t
+          obtenerId(t) === tareaId
+            ? { ...t, ...actualizada, columnaId: destinoId, columna: destinoId }
+            : t
         )
       );
+      setColumnaMovilId(destinoId);
     } catch (err) {
       setError(err.message || 'No se pudo mover la tarea.');
     }
@@ -303,47 +357,81 @@ export default function TableroPage() {
     return encontrada ? encontrada.nombre || encontrada.titulo || '' : '';
   }
 
+  const columnaActivaMovil =
+    columnas.find((c) => obtenerId(c) === columnaMovilId) || columnas[0] || null;
+
+  const tareasColumnaAEliminar = columnaAEliminar
+    ? tareas.filter(
+        (t) => (t.columnaId || t.columna) === obtenerId(columnaAEliminar)
+      )
+    : [];
+
+  const nombreColumnaAEliminar =
+    columnaAEliminar?.nombre || columnaAEliminar?.titulo || '';
+
+  const tituloEliminarColumna =
+    tareasColumnaAEliminar.length > 0
+      ? `La columna «${nombreColumnaAEliminar}» tiene tareas`
+      : `¿Eliminar la columna «${nombreColumnaAEliminar}»?`;
+
+  const mensajeEliminarColumna =
+    tareasColumnaAEliminar.length === 0
+      ? 'Esta columna no tiene tareas. Esta acción no se puede deshacer.'
+      : tareasColumnaAEliminar.length === 1
+        ? `Si la eliminás, se borrará también su tarea «${tareasColumnaAEliminar[0].titulo || tareasColumnaAEliminar[0].nombre || ''}». Esta acción no se puede deshacer.`
+        : `Si la eliminás, se borrarán también sus ${tareasColumnaAEliminar.length} tareas (${tareasColumnaAEliminar
+            .map((t) => `«${t.titulo || t.nombre || ''}»`)
+            .join(', ')}). Esta acción no se puede deshacer.`;
+
+  const estiloWorkspace = obtenerEstiloFondoTablero(tablero);
+
   if (cargando) {
     return (
-      <div className="container py-4">
-        <p className="text-body-secondary">Cargando tablero...</p>
-      </div>
+      <main
+        className="tablero-workspace flex-grow-1 py-3 py-md-4 px-3 px-md-4"
+        style={{ minHeight: 'calc(100vh - 4.5rem)' }}
+      >
+        <div className="container-fluid">
+          <div className="text-center py-5">
+            <div className="spinner-border text-primary" role="status">
+              <span className="visually-hidden">Cargando...</span>
+            </div>
+          </div>
+        </div>
+      </main>
     );
   }
 
-  const imagenFondo = obtenerFondoTablero(tablero);
-  const estiloWorkspace = imagenFondo
-    ? {
-        backgroundImage: `linear-gradient(var(--planify-board-overlay), var(--planify-board-overlay)), url("${imagenFondo}")`,
-      }
-    : undefined;
-
   return (
-    <div className="tablero-workspace min-vh-100 py-4" style={estiloWorkspace}>
-      <div className="container">
-        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-          <div className="d-flex flex-wrap align-items-center gap-3">
+    <main
+      id="tablero-main"
+      className="tablero-workspace flex-grow-1 py-3 py-md-4 px-3 px-md-4"
+      style={estiloWorkspace}
+    >
+      <div className="container-fluid">
+        <section className="tablero-heading d-flex align-items-center justify-content-between flex-wrap gap-3 mb-3 mb-md-4">
+          <div className="d-flex align-items-center gap-3">
             <Link
               to="/"
-              className="btn btn-light border rounded-pill px-3 fw-medium"
+              className="btn btn-soft-planify rounded-pill px-3 py-2 fw-semibold d-none d-md-inline-flex align-items-center gap-2"
             >
-              &larr; Volver a inicio
+              <span>&larr;</span> Volver a inicio
             </Link>
-            <h1 className="h3 fw-bold mb-0">
-              {tablero?.nombre || tablero?.titulo || 'Tablero'}
+            <h1 className="fs-2 fw-bold m-0 text-dark">
+              {tablero?.nombre || tablero?.titulo || 'Evento'}
             </h1>
           </div>
 
           <Boton
             texto="+ Columna"
             variante="planify"
-            className="rounded-pill px-4 fw-semibold"
+            className="rounded-pill px-4 py-2 fw-semibold d-none d-md-inline-block"
             onClick={abrirNuevaColumna}
           />
-        </div>
+        </section>
 
         {error && (
-          <div className="alert alert-danger" role="alert">
+          <div className="alert alert-danger rounded-4" role="alert">
             {error}
           </div>
         )}
@@ -354,42 +442,78 @@ export default function TableroPage() {
           onSeleccionarColumna={setColumnaMovilId}
         />
 
-        {columnas.length === 0 ? (
-          <p className="text-body-secondary">
-            Este tablero todavía no tiene columnas. Creá la primera con &quot;+ Columna&quot;.
-          </p>
-        ) : (
-          <div className="row g-4 align-items-start">
-            {columnas.map((col, idx) => {
-              const colId = obtenerId(col);
-              const tareasColumna = tareas.filter(
-                (t) => (t.columnaId || t.columna) === colId
-              );
-              const ocultarEnMovil = columnaMovilId && colId !== columnaMovilId;
+        <section
+          className="row flex-md-nowrap overflow-x-auto g-3 pb-2 align-items-start"
+          aria-label="Columnas del tablero"
+        >
+          {columnas.map((col, idx) => {
+            const colId = obtenerId(col);
+            const tareasColumna = tareas.filter(
+              (t) => (t.columnaId || t.columna) === colId
+            );
+            const esActivaEnMovil = colId === (columnaActivaMovil ? obtenerId(columnaActivaMovil) : '');
 
-              return (
-                <div
-                  key={colId}
-                  className={`col-12 col-md-4 ${ocultarEnMovil ? 'd-none d-md-block' : ''}`}
+            return (
+              <article
+                key={colId}
+                className={`col-12 col-md-6 col-lg-3 ${
+                  esActivaEnMovil ? 'd-block' : 'd-none d-md-block'
+                }`}
+              >
+                <Columna
+                  columna={col}
+                  tareas={tareasColumna}
+                  indiceColumna={idx}
+                  totalColumnas={columnas.length}
+                  onNuevaTarea={abrirNuevaTarea}
+                  onEditarColumna={abrirEditarColumna}
+                  onEliminarColumna={setColumnaAEliminar}
+                  onVerDetalleTarea={setTareaDetalle}
+                  onEditarTarea={abrirEditarTarea}
+                  onEliminarTarea={setTareaAEliminar}
+                  onMoverTarea={handleMoverTarea}
+                />
+              </article>
+            );
+          })}
+        </section>
+
+        <section className="d-flex d-md-none flex-column gap-2 mt-3">
+          {columnaActivaMovil && (
+            <>
+              <button
+                type="button"
+                className="btn btn-planify rounded-pill py-2 fw-semibold w-100"
+                onClick={() => abrirNuevaTarea(columnaActivaMovil)}
+              >
+                + Crear tarea
+              </button>
+              <div className="d-flex gap-2">
+                <button
+                  type="button"
+                  className="btn btn-soft-planify rounded-pill py-2 fw-semibold flex-fill"
+                  onClick={() => abrirEditarColumna(columnaActivaMovil)}
                 >
-                  <Columna
-                    columna={col}
-                    tareas={tareasColumna}
-                    indiceColumna={idx}
-                    totalColumnas={columnas.length}
-                    onNuevaTarea={abrirNuevaTarea}
-                    onEditarColumna={abrirEditarColumna}
-                    onEliminarColumna={setColumnaAEliminar}
-                    onVerDetalleTarea={setTareaDetalle}
-                    onEditarTarea={abrirEditarTarea}
-                    onEliminarTarea={setTareaAEliminar}
-                    onMoverTarea={handleMoverTarea}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  Renombrar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger rounded-pill py-2 fw-semibold flex-fill"
+                  onClick={() => setColumnaAEliminar(columnaActivaMovil)}
+                >
+                  Eliminar columna
+                </button>
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn-soft-planify rounded-pill py-2 fw-semibold w-100"
+            onClick={abrirNuevaColumna}
+          >
+            + Columna
+          </button>
+        </section>
 
         <ModalColumna
           abierto={modalColumnaAbierto}
@@ -411,31 +535,19 @@ export default function TableroPage() {
           tarea={tareaDetalle}
           nombreColumna={obtenerNombreColumnaDetalle()}
           onCerrar={() => setTareaDetalle(null)}
-          onEditar={abrirEditarTarea}
         />
 
         <ModalConfirmacion
           abierto={Boolean(columnaAEliminar)}
-          titulo={`¿Eliminar la columna «${
-            columnaAEliminar?.nombre || columnaAEliminar?.titulo || ''
-          }»?`}
-          mensaje={
-            tareas.filter(
-              (t) =>
-                (t.columnaId || t.columna) ===
-                (columnaAEliminar?._id || columnaAEliminar?.id)
-            ).length === 0
-              ? 'Esta columna no tiene tareas.'
-              : `Esta columna tiene ${
-                  tareas.filter(
-                    (t) =>
-                      (t.columnaId || t.columna) ===
-                      (columnaAEliminar?._id || columnaAEliminar?.id)
-                  ).length
-                } tarea(s).`
+          titulo={tituloEliminarColumna}
+          mensaje={mensajeEliminarColumna}
+          textoConfirmar={
+            tareasColumnaAEliminar.length > 0
+              ? 'Eliminar columna y tareas'
+              : 'Eliminar columna'
           }
-          textoConfirmar="Eliminar columna"
-          requiereCheckbox
+          requiereCheckbox={tareasColumnaAEliminar.length > 0}
+          textoCheckbox="Entiendo que se borrarán las tareas"
           cargando={eliminandoColumna}
           onConfirmar={handleConfirmarEliminarColumna}
           onCancelar={() => !eliminandoColumna && setColumnaAEliminar(null)}
@@ -443,15 +555,16 @@ export default function TableroPage() {
 
         <ModalConfirmacion
           abierto={Boolean(tareaAEliminar)}
-          titulo="Eliminar tarea"
-          mensaje={`¿Seguro que querés eliminar la tarea "${
+          titulo={`¿Eliminar la tarea «${
             tareaAEliminar?.titulo || tareaAEliminar?.nombre || ''
-          }"?`}
+          }»?`}
+          mensaje="Esta acción no se puede deshacer."
+          textoConfirmar="Eliminar tarea"
           cargando={eliminandoTarea}
           onConfirmar={handleConfirmarEliminarTarea}
           onCancelar={() => !eliminandoTarea && setTareaAEliminar(null)}
         />
       </div>
-    </div>
+    </main>
   );
 }

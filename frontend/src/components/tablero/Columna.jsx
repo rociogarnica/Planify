@@ -16,45 +16,41 @@ export default function Columna({
   const nombre = columna.nombre || columna.titulo || 'Columna';
 
   return (
-    <div className="card bg-columna border-0 rounded-4 p-3 shadow-sm">
-      <h2 className="h5 fw-bold mb-2">{nombre}</h2>
-
-      <div className="d-flex gap-2 mb-3">
+    <div className="bg-columna rounded-4 p-3 d-flex flex-column gap-3">
+      <div className="d-none d-md-flex flex-column gap-2">
+        <h2 className="fs-5 fw-bold m-0">{nombre}</h2>
+        <div className="d-flex align-items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            className="btn btn-soft-planify rounded-pill px-3 py-1 fw-semibold btn-sm"
+            onClick={() => onEditarColumna?.(columna)}
+          >
+            Renombrar
+          </button>
+          <button
+            type="button"
+            className="btn bg-danger-subtle text-danger-emphasis rounded-pill px-3 py-1 fw-semibold btn-sm border-0"
+            onClick={() => onEliminarColumna?.(columna)}
+          >
+            Eliminar
+          </button>
+        </div>
         <button
           type="button"
-          className="btn btn-soft-planify rounded-pill px-3 btn-sm fw-medium"
-          onClick={() => onEditarColumna?.(columna)}
+          className="btn btn-planify rounded-pill py-2 fw-semibold w-100 mt-1"
+          onClick={() => onNuevaTarea?.(columna)}
         >
-          Renombrar
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm rounded-pill px-3 fw-medium"
-          style={{
-            backgroundColor: 'var(--planify-priority-high-bg)',
-            color: 'var(--planify-priority-high-text)',
-          }}
-          onClick={() => onEliminarColumna?.(columna)}
-        >
-          Eliminar
+          + Crear tarea
         </button>
       </div>
 
-      <button
-        type="button"
-        className="btn btn-planify rounded-pill w-100 py-2 fw-semibold mb-3"
-        onClick={() => onNuevaTarea?.(columna)}
-      >
-        + Crear tarea
-      </button>
-
-      {tareas.length === 0 ? (
-        <div className="card border bg-body rounded-3 py-3 px-2 text-center">
-          <span className="text-body-secondary small">Sin tareas en esta columna</span>
-        </div>
-      ) : (
-        <div className="d-flex flex-column gap-2">
-          {tareas.map((tarea) => (
+      <div className="d-flex flex-column gap-3">
+        {tareas.length === 0 ? (
+          <div className="bg-white bg-opacity-50 border border-secondary-subtle rounded-4 p-3 text-center text-secondary small">
+            Sin tareas en esta columna
+          </div>
+        ) : (
+          tareas.map((tarea) => (
             <TarjetaTarea
               key={tarea._id || tarea.id}
               tarea={tarea}
@@ -66,9 +62,9 @@ export default function Columna({
               onEliminar={onEliminarTarea}
               onMover={onMoverTarea}
             />
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </div>
     </div>
   );
 }

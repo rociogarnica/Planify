@@ -19,6 +19,10 @@ export default function InicioPage() {
   const [tableroAEliminar, setTableroAEliminar] = useState(null);
   const [eliminandoTablero, setEliminandoTablero] = useState(false);
 
+  useEffect(() => {
+    document.title = 'Planify | Inicio';
+  }, []);
+
   const cargarTableros = useCallback(async () => {
     setCargando(true);
     setError('');
@@ -75,7 +79,7 @@ export default function InicioPage() {
           body: JSON.stringify(datosFormulario),
         });
         const nuevoItem = creado.tablero || creado;
-        setTableros((prev) => [nuevoItem, ...prev]);
+        setTableros((prev) => [{ cantidadTareas: 0, ...nuevoItem }, ...prev]);
       }
 
       setModalTableroAbierto(false);
@@ -127,30 +131,16 @@ export default function InicioPage() {
     }
   }
 
-  if (cargando) {
-    return (
-      <div className="container py-4">
-        <p className="text-body-secondary">Cargando tableros...</p>
-      </div>
-    );
-  }
-
   const destacados = tableros.filter((t) => Boolean(t.destacado));
 
   return (
-    <div className="container py-4">
-      {error && (
-        <div className="alert alert-danger" role="alert">
-          {error}
-        </div>
-      )}
-
-      {destacados.length > 0 && (
-        <section className="mb-5">
+    <main className="container py-4">
+      {!cargando && destacados.length > 0 && (
+        <section className="mb-4">
           <h2 className="h4 fw-bold mb-3">Tableros destacados</h2>
           <div className="row g-3">
             {destacados.map((tablero) => (
-              <div key={obtenerId(tablero)} className="col-12 col-sm-6 col-md-4">
+              <div key={obtenerId(tablero)} className="col-12 col-md-6 col-lg-4">
                 <TarjetaTablero
                   tablero={tablero}
                   totalTareas={tablero.totalTareas ?? tablero.cantidadTareas ?? 0}
@@ -164,35 +154,47 @@ export default function InicioPage() {
         </section>
       )}
 
-      <section>
-        <div className="d-flex justify-content-between align-items-center mb-3">
-          <h2 className="h4 fw-bold mb-0">Mis tableros</h2>
-          <Boton
-            texto="Crear tablero"
-            variante="planify"
-            className="rounded-pill px-4 fw-semibold"
-            onClick={abrirCrear}
-          />
-        </div>
+      <div className="d-flex justify-content-between align-items-center mb-3">
+        <h1 className="h3 fw-bold mb-0">Mis tableros</h1>
+        <Boton
+          texto="Crear tablero"
+          variante="primary"
+          className="rounded-pill px-4"
+          onClick={abrirCrear}
+        />
+      </div>
 
-        {tableros.length === 0 ? (
-          <p className="text-body-secondary">Todavía no hay tableros creados.</p>
-        ) : (
-          <div className="row g-3">
-            {tableros.map((tablero) => (
-              <div key={obtenerId(tablero)} className="col-12 col-sm-6 col-md-4">
-                <TarjetaTablero
-                  tablero={tablero}
-                  totalTareas={tablero.totalTareas ?? tablero.cantidadTareas ?? 0}
-                  onToggleDestacado={handleToggleDestacado}
-                  onEditar={abrirEditar}
-                  onEliminar={setTableroAEliminar}
-                />
-              </div>
-            ))}
+      {error && (
+        <div className="alert alert-danger rounded-4" role="alert">
+          {error}
+        </div>
+      )}
+
+      {cargando ? (
+        <div className="text-center py-5">
+          <div className="spinner-border text-primary" role="status">
+            <span className="visually-hidden">Cargando...</span>
           </div>
-        )}
-      </section>
+        </div>
+      ) : tableros.length === 0 ? (
+        <p className="text-center text-secondary py-5">
+          Todavía no tenés tableros. Creá el primero con «Crear tablero».
+        </p>
+      ) : (
+        <div className="row g-3">
+          {tableros.map((tablero) => (
+            <div key={obtenerId(tablero)} className="col-12 col-md-6 col-lg-4">
+              <TarjetaTablero
+                tablero={tablero}
+                totalTareas={tablero.totalTareas ?? tablero.cantidadTareas ?? 0}
+                onToggleDestacado={handleToggleDestacado}
+                onEditar={abrirEditar}
+                onEliminar={setTableroAEliminar}
+              />
+            </div>
+          ))}
+        </div>
+      )}
 
       <ModalTablero
         abierto={modalTableroAbierto}
@@ -204,14 +206,20 @@ export default function InicioPage() {
 
       <ModalConfirmacion
         abierto={Boolean(tableroAEliminar)}
+        variante="tablero"
         titulo="Eliminar tablero"
-        mensaje={`¿Seguro que querés eliminar el tablero "${
-          tableroAEliminar?.nombre || tableroAEliminar?.titulo || ''
-        }"?`}
+        mensaje={
+          <>
+            ¿Seguro que querés eliminar{' '}
+            <strong>{tableroAEliminar?.nombre || tableroAEliminar?.titulo || ''}</strong>?
+          </>
+        }
+        submensaje="Se borrarán también sus columnas y sus tareas. Esta acción no se puede deshacer."
+        textoConfirmar="Eliminar tablero"
         cargando={eliminandoTablero}
         onConfirmar={handleConfirmarEliminar}
         onCancelar={() => !eliminandoTablero && setTableroAEliminar(null)}
       />
-    </div>
+    </main>
   );
 }

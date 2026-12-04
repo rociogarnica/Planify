@@ -6,8 +6,9 @@ import 'bootstrap-icons/font/bootstrap-icons.css';
 import '/src/index.css';
 import App from './App.jsx';
 
-const temaGuardado = localStorage.getItem('tema') || 'light';
-document.documentElement.setAttribute('data-bs-theme', temaGuardado);
+const temaGuardado =
+  localStorage.getItem('planify-theme') || localStorage.getItem('tema') || 'light';
+document.documentElement.setAttribute('data-bs-theme', temaGuardado === 'dark' ? 'dark' : 'light');
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

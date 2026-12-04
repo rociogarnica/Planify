@@ -1,20 +1,52 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+
+const COLOR_DEFECTO_TABLERO = '#4f46e5';
+const IMAGENES_PREDETERMINADAS = {
+  casamiento: '/img/casamiento.jpg',
+  cumpleanos: '/img/cumpleanos.jpg',
+  egreso: '/img/egreso.jpg',
+};
+
+function normalizarTexto(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function obtenerImagenPorValor(valor) {
+  if (!valor || typeof valor !== 'string') return null;
+  const nombreBase = normalizarTexto(valor).replace(/\.[^.]+$/, '');
+  if (!nombreBase || nombreBase === 'sin_imagen' || nombreBase === 'sin-imagen' || nombreBase === 'ninguna' || nombreBase === 'otro') {
+    return null;
+  }
+  return IMAGENES_PREDETERMINADAS[nombreBase] || null;
+}
 
 function obtenerImagenEvento(tablero) {
-  const tipo = (tablero.tipoEvento || '').toLowerCase();
-  if (tipo === 'sin-imagen' || tipo === 'otro') return '';
+  if (tablero.color) {
+    const porColor = obtenerImagenPorValor(tablero.color);
+    if (porColor) return porColor;
+    if (tablero.color.trim().startsWith('#')) return null;
+  }
+
+  const tipo = normalizarTexto(tablero.tipoEvento || '');
+  if (tipo === 'sin-imagen' || tipo === 'sin_imagen' || tipo === 'otro') return null;
+  if (IMAGENES_PREDETERMINADAS[tipo]) return IMAGENES_PREDETERMINADAS[tipo];
   if (tablero.imagen) return tablero.imagen;
 
-  const texto = `${tipo} ${tablero.nombre || tablero.titulo || ''}`
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
+  return null;
+}
 
-  if (texto.includes('casamiento') || texto.includes('boda')) return '/img/casamiento.jpg';
-  if (texto.includes('cumple')) return '/img/cumpleanos.jpg';
-  if (texto.includes('egreso') || texto.includes('graduacion')) return '/img/egreso.jpg';
-  return '';
+function obtenerColorTablero(tablero) {
+  if (typeof tablero?.color === 'string' && tablero.color.trim().startsWith('#')) {
+    return tablero.color.trim();
+  }
+  if (typeof tablero?.colorFondo === 'string' && tablero.colorFondo.trim().startsWith('#')) {
+    return tablero.colorFondo.trim();
+  }
+  return COLOR_DEFECTO_TABLERO;
 }
 
 export default function TarjetaTablero({
@@ -24,64 +56,62 @@ export default function TarjetaTablero({
   onEditar,
   onEliminar,
 }) {
-  const navigate = useNavigate();
   const [menuAbierto, setMenuAbierto] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuAbierto) return;
+
+    function handleClickAfuera(e) {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuAbierto(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickAfuera);
+    return () => document.removeEventListener('mousedown', handleClickAfuera);
+  }, [menuAbierto]);
 
   const id = tablero._id || tablero.id;
   const nombre = tablero.nombre || tablero.titulo || 'Sin título';
   const esDestacado = Boolean(tablero.destacado);
   const imagen = obtenerImagenEvento(tablero);
-  const fondoFallback = tablero.colorFondo || 'var(--planify-primary)';
-
-  function abrirTablero() {
-    navigate(`/tablero/${id}`);
-  }
+  const colorTablero = obtenerColorTablero(tablero);
 
   return (
-    <div
-      className="card h-100 border-0 shadow-sm rounded-4 overflow-hidden position-relative"
-      style={{ cursor: 'pointer' }}
-      onClick={abrirTablero}
-    >
-      {/* Portada superior */}
+    <div className="card h-100 border-0 rounded-4 shadow-sm overflow-hidden position-relative">
       <div
-        className="position-relative w-100"
-        style={{
-          height: '165px',
-          backgroundColor: fondoFallback,
-        }}
+        className="ratio ratio-21x9 rounded-top-4 overflow-hidden"
+        style={{ backgroundColor: colorTablero }}
       >
-        {imagen && (
-          <img
-            src={imagen}
-            alt={nombre}
-            className="w-100 h-100 object-fit-cover d-block"
-          />
-        )}
+        {imagen && <img src={imagen} alt="" className="object-fit-cover" />}
+      </div>
 
-        {/* Botón de 3 puntos */}
-        <div
-          className="position-absolute top-0 end-0 m-2"
-          onClick={(e) => e.stopPropagation()}
+      <div
+        ref={menuRef}
+        className="dropdown position-absolute top-0 end-0 m-2 z-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="btn btn-light btn-sm rounded-circle"
+          aria-expanded={menuAbierto}
+          aria-label={`Opciones de ${nombre}`}
+          onClick={() => setMenuAbierto((prev) => !prev)}
         >
-          <button
-            type="button"
-            className="btn btn-light btn-sm rounded-circle btn-circle-sm d-flex align-items-center justify-content-center shadow-sm border-0"
-            aria-label="Opciones del tablero"
-            onClick={() => setMenuAbierto((prev) => !prev)}
-          >
-            <i className="bi bi-three-dots" />
-          </button>
+          <i className="bi bi-three-dots" />
+        </button>
 
-          {menuAbierto && (
-            <div
-              className="dropdown-menu dropdown-menu-end show shadow border-0 rounded-3 py-2 mt-1"
-              style={{ position: 'absolute', right: 0, minWidth: '185px', zIndex: 20 }}
-            >
-              {onEditar && (
+        {menuAbierto && (
+          <ul
+            className="dropdown-menu dropdown-menu-end show border-0 shadow rounded-4"
+            style={{ position: 'absolute', top: '100%', right: 0, marginTop: '0.25rem' }}
+          >
+            {onEditar && (
+              <li>
                 <button
                   type="button"
-                  className="dropdown-item py-2"
+                  className="dropdown-item"
                   onClick={() => {
                     setMenuAbierto(false);
                     onEditar(tablero);
@@ -89,25 +119,31 @@ export default function TarjetaTablero({
                 >
                   Editar
                 </button>
-              )}
-              {onToggleDestacado && (
+              </li>
+            )}
+            {onToggleDestacado && (
+              <li>
                 <button
                   type="button"
-                  className="dropdown-item py-2"
+                  className="dropdown-item"
                   onClick={() => {
                     setMenuAbierto(false);
                     onToggleDestacado(tablero);
                   }}
                 >
-                  {esDestacado ? 'Quitar de destacados' : 'Destacar'}
+                  {esDestacado ? 'Quitar de destacados' : 'Marcar como destacado'}
                 </button>
-              )}
-              {onEliminar && (
-                <>
-                  <hr className="dropdown-divider my-1" />
+              </li>
+            )}
+            {onEliminar && (
+              <>
+                <li>
+                  <hr className="dropdown-divider" />
+                </li>
+                <li>
                   <button
                     type="button"
-                    className="dropdown-item text-danger py-2"
+                    className="dropdown-item text-danger"
                     onClick={() => {
                       setMenuAbierto(false);
                       onEliminar(tablero);
@@ -115,27 +151,31 @@ export default function TarjetaTablero({
                   >
                     Eliminar
                   </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
+                </li>
+              </>
+            )}
+          </ul>
+        )}
       </div>
 
-      {/* Cuerpo inferior */}
-      <div className="card-body p-3">
-        <h3 className="h6 fw-bold mb-1">{nombre}</h3>
-        <p className="text-body-secondary small mb-0">
-          {totalTareas} {totalTareas === 1 ? 'tarea' : 'tareas'}
+      <div className="card-body">
+        <h3 className="h5 card-title mb-1">
+          <Link
+            to={`/tablero/${id}`}
+            className="stretched-link text-decoration-none text-reset"
+          >
+            {nombre}
+          </Link>
+        </h3>
+        <p className="text-secondary mb-2">
+          {totalTareas === 1 ? '1 tarea' : `${totalTareas} tareas`}
         </p>
 
         {esDestacado && (
-          <div className="mt-2">
-            <span className="badge badge-planify rounded-pill px-2 py-1">
-              <i className="bi bi-star-fill text-warning me-1" />
-              Destacado
-            </span>
-          </div>
+          <span className="badge rounded-pill badge-planify px-2 py-1">
+            <i className="bi bi-star-fill text-warning me-1" />
+            Destacado
+          </span>
         )}
       </div>
     </div>
